@@ -1,0 +1,532 @@
+---
+title: "Geerts_Dylan_Project#1"
+output: html_document
+date: "2026-11-14"
+---
+
+## Project #1: Building an ETL Pipeline with Nova Scotia Crime Statistics
+
+#### Focus point
+
+The main research focus of this pipeline is how has crime severity changed across different communities in nova soctia over time? Does violent and non-violent crime severity follow opposite trends?
+
+### 1. Setup up packages
+
+First step before doing anything in RStudio (at least from what we've done) is installing and loading the needed packages. I think of it as grabbing the tools you need from the shed before doing the yard work, can't dig up the weeds without shovel (example). Below is a script that once run will give you everything needed package wise for the pipeline.
+
+#### Install & Load needed packages
+
+```{r setup}
+# Install packages
+pkgs <- c("tidyverse", "here", "janitor", "httr2", "sf", "lubridate")    
+# Missing packages check
+missing_pkgs <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing_pkgs) > 0) install.packages(missing_pkgs)
+
+# Load newly installed/needed packages
+library(tidyverse) 
+library(here)      
+library(janitor)
+library(httr2)
+library(sf)
+library(lubridate)
+```
+
+#### Check loaded packages
+
+if all packages are loaded correctly, the following code will return TRUE for each package. I added this in due to a visual bug I was having with the green bar on the side of the code chunk not finishing loading process even though everything loads correctly.
+
+```{r}
+# Check loaded packages
+"tidyverse" %in% .packages()
+"here" %in% .packages()
+"janitor" %in% .packages()
+"httr2" %in% .packages()
+"sf" %in% .packages()
+"lubridate" %in% .packages()
+```
+
+### 2. Getting the data
+
+#### Downloading the data from the URL
+
+The following code once ran will load the data set from the public API from the Nova Scotia open data portal. This data set will contain annual Crime Severity Index statistics for Nova Scotia and individual police service areas.
+
+```{r}
+# Define the public data set URL
+crime_url <- paste0(
+  "https://data.novascotia.ca/resource/",
+  "w64p-5ue3.csv?$limit=50000"
+)
+
+# Download the original data set
+crime_raw <- read_csv(
+  crime_url,
+  show_col_types = FALSE
+)
+
+# Should take about a minute or two to pull data 
+```
+
+The result should pull the raw data from the URL. In your values tab you'll see raw URL under "crime_url" and in the data tab the data set will be loaded in under "crime_raw".
+
+### 3. Viewing the data
+
+Now the data is in I want to see what I'm working with before making any changes. It's always best to take the time to inspect all elements before jumping into it. I will do this using multiple different commands shown below with detailed descriptions and information taken from the "help()" and class lessons to explain my thinking.
+
+Some of these checks will seem "unnecessary" but I still wanted to include them in to get my thought process across. The specific commands would be nrow(), and ncol(), since you can already see both of these types of information from the "dim()" command. I just feel it's never a bad thing to have something to double check a command just in case even if it seems and could be unnecessary.
+
+#### Taking a glimpse
+
+For this i will use "glimpse()" as seen in elt_transform_1, "It prints one line per column, with the column's type and its first few values, which makes it much easier to read than a printed Tibble when a data set has lots of columns.".
+
+```{r}
+help(glimpse)
+```
+
+```{r}
+# Examine the extracted data
+glimpse(crime_raw)
+```
+
+Key things to note from these results is I can see how many rows and columns I have with the added bonus of seeing information about these columns. You can see that seven of the eight columns are double Precision, that being year, total_crime_severity_index, violent_crime_severity_index, non_violent_crime_severity_index, youth_crime_severity_index, youth_violent_crime_severity_index, youth_non_violent_crime_severity_index. The only non double precision out of the eight being geography with it being a character string. Visible data that can be seen for each column I notice something interesting that I could have to fix later is 0.00 and NA.
+
+#### Checking the \# of rows and columns
+
+Using the "dim()" function will give me the number of rows and columns in the data set.There are different ways of using this command but I just use this the simple. To help me explain this is an example from the "help()" function, "dim(x) returns a vector with two elements: the number of rows and the number of columns. For a matrix or array, it returns the dimensions of the object. For a data frame, it returns the number of rows and columns.".
+
+```{r}
+help(dim)
+```
+
+```{r}
+# Check the number of rows and columns
+dim(crime_raw)
+```
+
+#### First observations of the data
+
+I used the "head()" function to display the first few observations of the data set. This is a good way to get a quick look at the data and see what it looks like. The result gives back a 6 x 8 tibble with the giving you the town/city, province, type of police force it falls under, year, total crime severity, Violent crime severity, Non-violent crime severity, youth crime severity and lastly youth non violent crime severity.
+
+```{r}
+help(head)
+```
+
+```{r}
+# Display the first observations
+head(crime_raw)
+```
+
+#### Row \# check
+
+This is a check to see how many rows are in my data set. Above I used "dim()" which already told me I should have 1365 rows in the data set. This is more a specific check to isolate just seeing the rows where dim just shows me columns and rows together.
+
+```{r}
+help(nrow)
+```
+
+```{r}
+#Result should be 1365 rows in the data set which is what I expected to see.
+nrow(crime_raw)
+```
+
+#### Column \# check
+
+This is a check to see how many columns are in the data set. Similar to the row check above I just want to see how many columns I have which is what can be done using "ncol()".
+
+```{r}
+help(ncol)
+```
+
+```{r}
+#Result should be 8 columns in the data set which is what I expected to see.
+ncol(crime_raw)
+```
+
+#### Column names check
+
+I used the "names()" function here to get all the column names in the data set. This is a good way to see what the columns are called and if they are named correctly. The result gives back a character vector with the column names.
+
+```{r}
+help(names)
+```
+
+```{r}
+names(crime_raw)
+```
+
+#### Data types check
+
+Running the str function will give me a quick overview of the data types of each column in the data set. This is tells me what column has which kinda of data whether it's numeric, character, dates, etc.
+
+```{r}
+help(str)
+```
+
+```{r}
+str(crime_raw)
+```
+
+#### Checking for duplicates
+
+I need to see if i have any duplicates of information in my data set. Doing this will help me know what has to be cleaned up in my data specifically. I will use the "get_dupes()" function to check for duplicates in the data set. This function will return a data frame with the duplicate rows and the number of times they appear in the data set. The result gives back a tibble with the duplicate rows and the number of times they appear in the data set.
+
+```{r}
+help(get_dupes)
+```
+
+```{r}
+crime_raw %>%
+  get_dupes(geography, year)
+```
+
+After running "get_dupes" it didn't find any duplicate information in the columns inputed.
+
+### 4. Cleaning it up
+
+Now that I have all the data loaded into my project and have taken a look at what I'm working with it's time to clean it up. I want to check what my missing values are if I have any at all.
+
+#### Examining missing values
+
+```{r}
+# Count missing values in every column
+crime_raw %>%
+  summarise(
+    across(
+      everything(),
+      ~sum(is.na(.))
+    )
+  )
+```
+
+The data has 0 missing values when it comes to the geography and year columns, however all other columns are missing data. Total_crime_severity_index and violent_crime_severity_index look to have 798 missing values and the remaining columns missing 1301 values in each.
+
+#### Clean column names
+
+The names need to be cleaned and all follow the same naming convention. This all be done in one go with using the "clean_names()" as seen in section 8. of elt_transform_1 notebook. Once this code is run it'll convert all the column names to the "Snake Case" R convention which is what were looking for.
+
+One thing I will note is I will be separating the data set multiple times during this project #1 into almost sections. We've done this in previous notebooks as well but I just want to point it out since it will be done about 5 times throughout with below being thew first.
+
+It's a good thing to seperate it or do it in chunks in case something goes wrong I don't have to reload in the data as a whole. You can just remove the section that went wrong and do it over again.
+
+```{r}
+crime_clean <- crime_raw %>%
+  clean_names()
+```
+
+#### Check after cleaning names
+
+This is a general check just to make sure everything was converted properly to snake case.
+
+```{r}
+# Check the new column names
+names(crime_clean)
+```
+
+#### Separate geography
+
+When looking in columns in my data I noticed a couple things that could be changed to make things less confusing and look better. I want to make new columns to separate keys information like the area, province, type of police, what type of coverage the police cover and of course the geography_code. I still want to keep the original column just in case.
+
+I will do this by using mutate, str_extract, str_remove, case_when and ignore_case. There will be a check at the end to double check I get the results I'm looking for.
+
+Now the information is split into 5 different columns making it easier to distinguish certain features from the data set as a whole.
+
+```{r}
+# Separate geography into useful variables
+
+crime_sep <- crime_clean %>%
+  mutate(
+
+    # Extract geographic code
+    geography_code = str_extract(
+      geography,
+      "(?<=\\[)\\d+(?=\\])"
+    ),
+
+    # Extract province
+    province = if_else(
+      str_detect(geography, "Nova Scotia"),
+      "Nova Scotia",
+      NA_character_
+    ),
+
+    # Extract geographic area
+    geography_area = str_remove(
+      geography,
+      ",\\s*Nova Scotia.*|\\s*\\[\\d+\\]$"
+    ),
+
+    # Identify police service
+    police_service = case_when(
+      str_detect(
+        geography,
+        regex("Royal Canadian Mounted Police|RCMP", ignore_case = TRUE)
+      ) ~ "RCMP",
+
+      str_detect(
+        geography,
+        regex("municipal", ignore_case = TRUE)
+      ) ~ "Municipal police",
+
+      TRUE ~ NA_character_
+    ),
+
+    # Identify geographic coverage type
+    coverage_type = case_when(
+      str_detect(geography, regex("rural", ignore_case = TRUE)) ~ "Rural",
+
+      str_detect(geography, regex("municipal", ignore_case = TRUE)) ~ "Municipal",
+
+      geography == "Nova Scotia [12]" ~ "Province-wide",
+
+      TRUE ~ NA_character_
+    )
+  )
+
+# Examine the results
+crime_sep %>%
+  select(
+    geography,
+    geography_area,
+    province,
+    police_service,
+    coverage_type,
+    geography_code
+  ) %>%
+  distinct() %>%
+  head(15)
+```
+
+#### Check and correct the data types
+
+I will do a check to make my variables have the right type of variable assigned to them. If not I'll have to add a step to make some adjustments to the variables.
+
+```{r}
+# Check data types
+glimpse(crime_sep)
+```
+
+After looking at the results I have to do another step to make some changes to the variables. What needs to be changed specifically is the year should be an integer and all the index's should be numeric. Currently year and the index are showing up as a "dbl" and I don't want that.
+
+#### Correcting variables
+
+Those changes that need to be done to the variables will be done using the code chunk below. I separate it into a new data set called "crime_correct" to let myself know this is my data set with the corrected variables. All these can be done during the mutate function specifying "geography_code = as.character(geography_code)" and "year = as.integer(year)" that will take care of the first part.
+
+The second part being to change the index variables to numeric, Using the "across" function in my mutate. This makes it so I'm able to change all the index's in one set of brackets like below without having to do it in multiple mutate functions.
+
+```{r}
+crime_correct <- crime_sep %>%
+  mutate(
+    geography_code = as.character(geography_code),
+    year = as.integer(year),
+
+    across(
+      c(
+        total_crime_severity_index,
+        violent_crime_severity_index,
+        non_violent_crime_severity_index,
+        youth_crime_severity_index,
+        youth_violent_crime_severity_index,
+        youth_non_violent_crime_severity_index
+      ),
+      as.numeric
+    )
+  )
+
+```
+
+#### Handling missing values
+
+I want to see if I have any missing values in my data columns and if so how many missing values?
+
+```{r}
+# Count missing values in every column
+crime_correct %>%
+  summarise(
+    across(
+      everything(),
+      ~sum(is.na(.))
+    )
+  )
+
+```
+
+After running the code chunk above you can see that there is some columns that are missing in the columns and some that aren't. geography, year, geography_code, province, geography_area, aren't missing any values, total crime, violent crime and non crime severity index are missing 798 values each. All the youth crime index's after are missing 1301 each, police service has 45 missing values and coverage type has 60.
+
+I don't want to get rid of these missing values since replacing them with 0 could misrepresent the crime severity. I will do something with them later in the pipeline.
+
+Checking the missing values in a %
+
+This is just another way of looking at the missing values.
+
+```{r}
+# Calculate percentage of missing values
+crime_correct %>%
+  summarise(
+    across(
+      where(is.numeric),
+      ~mean(is.na(.)) * 100
+    )
+  )
+```
+
+#### Examine geographic categories
+
+So the new columns are made and we know the missing values for them perfect. This section just narrows it down to look at each new column individually and how many observations certain areas or branches of police have.
+
+```{r}
+# Examine geographic areas
+crime_correct %>%
+  count(geography_area, sort = TRUE)
+```
+
+```{r}
+# Examine police services
+crime_correct %>%
+  count(police_service)
+```
+
+```{r}
+# Examine coverage types
+crime_correct %>%
+  count(coverage_type)
+```
+
+```{r}
+# Examine provinces
+crime_correct %>%
+  count(province)
+```
+
+#### Re-checking for duplicates
+
+With all these new columns I want to do a new duplicate check to make sure nothing accidentally created duplicates.
+
+```{r}
+# Check duplicate geography/year combinations
+crime_correct %>%
+  get_dupes(geography_code, year)
+```
+
+#### Picking relevant columns
+
+Now that my data set contains the original columns plus my news I've created it's time to pick all the columns I need to keep and lose the less important ones. Doing so by separating it into another data set or section called "crime_relevant" that wway it easy to know when looking in the top right.
+
+Running this code below with "select" will keep what you put in the brackets and will put it in the exact order you type it out in.
+
+```{r}
+# Select relevant variables
+crime_relevant <- crime_correct %>%
+  select(
+    geography,
+    geography_area,
+    province,
+    police_service,
+    coverage_type,
+    geography_code,
+    year,
+    total_crime_severity_index,
+    violent_crime_severity_index,
+    non_violent_crime_severity_index,
+    youth_crime_severity_index,
+    youth_violent_crime_severity_index,
+    youth_non_violent_crime_severity_index
+  )
+
+```
+
+```{r}
+dim(crime_relevant)
+```
+
+```{r}
+head(crime_relevant)
+```
+
+### 5. Creating spatial structure
+
+My original data set has geographic identifiers but no actual spatial geometry, which makes it not a sf spatial object. I will be looking for supporting polygon boundary data set that represent compatible service areas but haven't found anything. This code chunk just makes a list of unique geographic areas and their associated geographic information in my relevant data set.
+
+```{r}
+# Examine unique geographic areas and codes
+crime_relevant %>%
+  distinct(
+    geography_area,
+    geography_code,
+    police_service,
+    coverage_type
+  ) %>%
+  arrange(geography_code)
+```
+
+### 6. Conclusion
+
+#### Final data set
+
+Now the very last step is to make the final data and arrange the data by year where it goes from all the 2010's then 2011 and so on and so forth.
+
+```{r}
+# Final data set
+crime_final <- crime_relevant %>%
+  arrange(year, as.integer(geography_code))
+```
+
+```{r}
+# Number of rows and columns
+dim(crime_final)
+```
+
+#### Quality checks
+
+```{r}
+# Check column types
+glimpse(crime_final)
+```
+
+```{r}
+# Check missing values
+colSums(is.na(crime_final))
+```
+
+```{r}
+# Check duplicate observations
+crime_final %>%
+  get_dupes(geography_code, year)
+```
+
+```{r}
+# Display final data set
+head(crime_final)
+```
+
+```{r}
+view(crime_final)
+```
+
+### 7. Final thoughts
+
+My final thoughts are this data set definitely took me longer to clean up than i expected it to and presented more challenges than i was hoping.However it feels rewarding looking at how clean and easy to read the cleaned final data set looks as a whole.
+
+I'm looking forward to see how I can plot the data in different types of graphs. This will have help answer the question of does crime get worse as years go on or does it get better?
+
+### 8. References
+
+#### Nova Scotia Open Data Portal. (n.d.). Nova Scotia Crime Statistics.
+
+Retrieved from <https://data.novascotia.ca/>
+
+#### Chatgpt
+
+Chatgpt was used to help with some of the code writing for this assignment and help with errors that were stumbled upon along the way.
+
+#### Git-Hub
+
+Git-Hub was used to help speed up writing descriptions and filling in the blanks of code when writing it in. But my free trial ran out during the making of this, beacuse it just stopped working.
+
+#### In-class notebooks
+
+Notebooks from class were used to help with a lot writing and understanding the concepts for this assignment. These notebooks would be:
+
+- etl_transform_1
+- etl_basics
+- etl_extract_revised
